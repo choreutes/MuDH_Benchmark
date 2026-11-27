@@ -1,2 +1,7 @@
 # Ignore binaries created by Rust
 target/
+bin/
+
+# Ignore nix build output symlinks
+result
+result-*
