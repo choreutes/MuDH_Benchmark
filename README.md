@@ -17,15 +17,35 @@ cargo build --release
 This will automatically download and build all dependencies of the benchmark and the benchmark itself.
 The resulting binaries will appear inside a ``target/release/`` directory next to the ``src/`` directory.
 
+With the Nix package manager installed the same can be achieved with the command
+```
+nix build .
+```
+This has the additional benefit that it also sets up the Rust environment to the exact version used by the author (as specified in ``flake.lock``).
+
 ## Usage
 
 After successfully completing the build, there will be an executable file ``benchmark`` inside the ``target/release/`` directory.
 Execute it to start a benchmark run.
-The program accepts three command line options to configure the protocols:
+Alternatively, use the command
+```
+cargo run --release
+```
+to compile (if necessary) and run the benchmark in one go.
 
+With the Nix package manager installed one can once again issue
+```
+nix run .
+```
+to run the benchmark in an environment completely controlled by Nix according to ``flake.lock``.
+
+The program accepts the following command line options:
+
+- ``-c <N>``/``--count <N>``:
+  Determines the number of handshakes to be executed during the benchmark.
 - ``-k``/``--kyber``:
   Enables the use of a Kyber KEM ciphertext during the handshake, effectively switching between X3DH/MuDH and PQXDH/pqMuDH.
 - ``-o``/``--opkb``:
   Enables the use of a one-time prekey on Bob’s side of the handshake.
-- ``-c <N>``/``--count <N>``:
-  Determines the number of handshakes to be executed during the benchmark.
+- ``-r``/``--raw-csv``:
+  Outputs the results of each measurement run as a CSV row instead of showing mean and standard deviation in human-readable format.

@@ -45,9 +45,9 @@ struct Cli {
     /// Use one-time prekey for Bob during key exchange
     #[arg(short, long, default_value = "false")]
     opkb: bool,
-    /// Enable verbose mode
-    #[arg(short, long, default_value = "false")]
-    verbose: bool,
+    /// Output raw per-run measurements as CSV instead of averaged, human-readable text
+    #[arg(short = 'r', long, default_value = "false")]
+    raw_csv: bool,
 }
 
 fn main() {
@@ -55,45 +55,34 @@ fn main() {
 
     let mut rng = rngs::StdRng::from_os_rng();
 
-    if args.count == 1 {
+    // This cannot fail if run on a CPU with at least 32 bits.
+    let count: usize = args.count.try_into().expect("Number of runs should not be too large");
+
+    let mut signal_pqxdh_results: Vec<f64> = Vec::with_capacity(count);
+    let mut plain_pqxdh_results: Vec<f64> = Vec::with_capacity(count);
+    let mut pqmudh_results: Vec<f64> = Vec::with_capacity(count);
+    let mut pqmudh_prep_results: Vec<f64> = Vec::with_capacity(count);
+
+    if args.raw_csv {
+        println!("signal,plain,pqmudh,pqmudh_prep");
+    }
+
+    for _ in 0..args.count {
         let (parameters, bob_parameters) = setup_parameters(&mut rng, args.opkb, args.kyber);
 
-        let (signal, plain, fast, faster) = one_shot_benchmark(&parameters, &bob_parameters, &mut rng);
+        let (signal_pqxdh, plain_pqxdh, pqmudh, pqmudh_prep) = one_shot_benchmark(&parameters, &bob_parameters, &mut rng);
 
-        if args.verbose {
-            println!{"Full libsignal session setup took {} µs.", signal};
-            println!{"Plain X3DH key exchange took {} µs.", plain};
-            println!{"Fast X3DH key exchange took {} µs.", fast};
-            println!{"Fast X3DH key exchange with pre-computation took {} µs.", faster};
+        if args.raw_csv {
+            println!("{},{},{},{}", signal_pqxdh, plain_pqxdh, pqmudh, pqmudh_prep);
         } else {
-            println!("{}", signal);
-            println!("{}", plain);
-            println!("{}", fast);
-            println!("{}", faster);
-        }
-    } else if args.count > 1 {
-        // This cannot fail if run on a CPU with at least 32 bits.
-        let count: usize = args.count.try_into().expect("Number of runs should not be too large");
-
-        // Running times with Kyber encapsulation
-        let mut signal_pqxdh_results: Vec<f64> = Vec::with_capacity(count);
-        let mut plain_pqxdh_results: Vec<f64> = Vec::with_capacity(count);
-        let mut pqmudh_results: Vec<f64> = Vec::with_capacity(count);
-        let mut pqmudh_prep_results: Vec<f64> = Vec::with_capacity(count);
-
-        for _ in 1..args.count {
-            let (parameters, bob_parameters) = setup_parameters(&mut rng, args.opkb, args.kyber);
-
-            // Run benchmark again, this time with Kyber
-            let (signal_pqxdh, plain_pqxdh, pqmudh, pqmudh_prep) = one_shot_benchmark(&parameters, &bob_parameters, &mut rng);
-
-            // Insert results
             signal_pqxdh_results.push(signal_pqxdh.into());
             plain_pqxdh_results.push(plain_pqxdh.into());
             pqmudh_results.push(pqmudh.into());
             pqmudh_prep_results.push(pqmudh_prep.into());
         }
+    }
 
+    if !args.raw_csv {
         let count: f64 = args.count.into();
 
         let (signal_pqxdh_mean, signal_pqxdh_std_dev) = vector_stats(&signal_pqxdh_results, &count);
@@ -101,9 +90,16 @@ fn main() {
         let (pqmudh_mean, pqmudh_std_dev) = vector_stats(&pqmudh_results, &count);
         let (pqmudh_prep_mean, pqmudh_prep_std_dev) = vector_stats(&pqmudh_prep_results, &count);
 
-        println!{"Full libsignal session setup took {:.1}({:.1}) µs on average.", signal_pqxdh_mean, signal_pqxdh_std_dev};
-        println!{"Plain pqXDH key exchange took {:.1}({:.1}) µs on average.", plain_pqxdh_mean, plain_pqxdh_std_dev};
-        println!{"pqMuDH key exchange took {:.1}({:.1}) µs on average.", pqmudh_mean, pqmudh_std_dev};
-        println!{"pqMuDH key exchange with preprocessing took {:.1}({:.1}) µs on average.", pqmudh_prep_mean, pqmudh_prep_std_dev};
+        if args.count == 1 {
+            println!{"Full libsignal session setup took {:.1} µs.", signal_pqxdh_mean};
+            println!{"Plain pqXDH key exchange took {:.1} µs.", plain_pqxdh_mean};
+            println!{"pqMuDH key exchange took {:.1} µs.", pqmudh_mean};
+            println!{"pqMuDH key exchange with preprocessing took {:.1} µs.", pqmudh_prep_mean};
+        } else {
+            println!{"Full libsignal session setup took {:.1}({:.1}) µs on average.", signal_pqxdh_mean, signal_pqxdh_std_dev};
+            println!{"Plain pqXDH key exchange took {:.1}({:.1}) µs on average.", plain_pqxdh_mean, plain_pqxdh_std_dev};
+            println!{"pqMuDH key exchange took {:.1}({:.1}) µs on average.", pqmudh_mean, pqmudh_std_dev};
+            println!{"pqMuDH key exchange with preprocessing took {:.1}({:.1}) µs on average.", pqmudh_prep_mean, pqmudh_prep_std_dev};
+        }
     }
 }
