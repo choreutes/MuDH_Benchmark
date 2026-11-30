@@ -15,6 +15,7 @@ use libsignal_protocol::{
     IdentityKey,
     IdentityKeyPair,
     KeyPair,
+    PrivateKey,
     PublicKey,
 };
 
@@ -23,6 +24,23 @@ use rand::{Rng, CryptoRng};
 use std::hint::black_box;
 
 use std::time::Instant;
+
+/// Takes a libsignal private key and returns the raw 32B/256b representation.
+pub(crate) fn private_key_bytes(private_key: &PrivateKey) -> [u8; 32] {
+    private_key
+        .serialize()
+        .as_slice()
+        .try_into()
+        .expect("Private keys should always have the correct length")
+}
+
+/// Takes a libsignal public key and returns the raw 32B/256b representation.
+pub(crate) fn public_key_bytes(public_key: &PublicKey) -> [u8; 32] {
+    public_key
+        .public_key_bytes()
+        .try_into()
+        .expect("Public keys should always have the correct length")
+}
 
 pub fn setup_alice_parameters<R: Rng + CryptoRng>(rng: &mut R) -> AliceSignalProtocolParameters {
     // Generate Alice's session parameters:

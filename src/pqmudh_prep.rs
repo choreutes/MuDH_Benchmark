@@ -8,6 +8,7 @@
  */
 
 use crate::GROUP_ORDER_BYTES;
+use crate::benchmark_tools::{private_key_bytes, public_key_bytes};
 use crate::derive_keys;
 
 use curve25519_dalek::{
@@ -79,92 +80,56 @@ pub fn pqmudh_alice_with_prep<R: Rng + CryptoRng>(
     let mut hasher = Sha256::new();
 
     // Extract Alice's public identity key.
-    let ik_a_public_bytes: &[u8; 32] = parameters
-        .our_identity_key_pair()
-        .public_key()
-        .public_key_bytes()
-        .try_into()
-        .expect("Public keys should always have the correct length");
+    let ik_a_public_bytes = public_key_bytes(parameters.our_identity_key_pair().public_key());
 
     // Feed Alice's public identity key into the hasher.
     hasher.update(ik_a_public_bytes);
 
     // Extract Bob's public identity key.
-    let ik_b_bytes: &[u8; 32] = parameters
-        .their_identity_key()
-        .public_key()
-        .public_key_bytes()
-        .try_into()
-        .expect("Public keys should always have the correct length");
+    let ik_b_bytes = public_key_bytes(parameters.their_identity_key().public_key());
 
     // Feed Bob's public identity key into the hasher.
     hasher.update(ik_b_bytes);
 
     // Bob's identity key also needs to be converted into Edwards form.
     // We arbitrarily choose the positive sign for the curve point.
-    let ik_b: EdwardsPoint = MontgomeryPoint(*ik_b_bytes)
+    let ik_b: EdwardsPoint = MontgomeryPoint(ik_b_bytes)
         .to_edwards(0)
         .expect("Conversion to Edwards points should be possible");
 
     // Extract Alice's public ephemeral key.
-    let ek_a_public_bytes: &[u8; 32] = parameters
-        .our_base_key_pair()
-        .public_key
-        .public_key_bytes()
-        .try_into()
-        .expect("Public keys should always have the correct length");
+    let ek_a_public_bytes = public_key_bytes(&parameters.our_base_key_pair().public_key);
 
     // Feed Alice's public ephemeral key into the hasher.
     hasher.update(ek_a_public_bytes);
 
     // Extract Bob's public signed pre-key.
-    let spk_b_bytes: &[u8; 32] = parameters
-        .their_signed_pre_key()
-        .public_key_bytes()
-        .try_into()
-        .expect("Public keys should always have the correct length");
+    let spk_b_bytes = public_key_bytes(parameters.their_signed_pre_key());
 
     // Feed Bob's public signed pre-key to the hasher.
     hasher.update(spk_b_bytes);
 
     // Bob's signed pre-key also needs to be converted into Edwards form.
     // We arbitrarily choose the positive sign for the curve point.
-    let spk_b: EdwardsPoint = MontgomeryPoint(*spk_b_bytes)
+    let spk_b: EdwardsPoint = MontgomeryPoint(spk_b_bytes)
         .to_edwards(0)
         .expect("Conversion to Edwards points should be possible");
 
     // Extract Alice's private identity key in byte form.
-    let ik_a_private_vec = parameters
-        .our_identity_key_pair()
-        .private_key()
-        .serialize();
-    let ik_a_private_bytes: &[u8; 32] = ik_a_private_vec
-        .as_slice()
-        .try_into()
-        .expect("Private keys should always have the correct length");
+    let ik_a_private_bytes = private_key_bytes(parameters.our_identity_key_pair().private_key());
 
-    let ik_a_private_num: BigUint = BigUint::from_bytes_le(ik_a_private_bytes);
+    let ik_a_private_num: BigUint = BigUint::from_bytes_le(&ik_a_private_bytes);
 
     // Extract Alice's private ephemeral key in byte form.
-    let ek_a_private_vec = parameters
-        .our_base_key_pair()
-        .private_key
-        .serialize();
-    let ek_a_private_bytes: &[u8; 32] = ek_a_private_vec
-        .as_slice()
-        .try_into()
-        .expect("Private keys should always have the correct length");
+    let ek_a_private_bytes = private_key_bytes(&parameters.our_base_key_pair().private_key);
 
-    let ek_a_private_num: BigUint = BigUint::from_bytes_le(ek_a_private_bytes);
+    let ek_a_private_num: BigUint = BigUint::from_bytes_le(&ek_a_private_bytes);
 
     let mut exp_4_opt: Option<Vec<u8>> = None;
     let mut opk_b_opt: Option<EdwardsPoint> = None;
 
     if let Some(opk_b_temp) = parameters.their_one_time_pre_key() {
-        let opk_b_bytes: &[u8; 32] = opk_b_temp
-            .public_key_bytes()
-            .try_into()
-            .expect("Public keys should always have the correct length");
+        let opk_b_bytes = public_key_bytes(opk_b_temp);
 
         hasher.update(opk_b_bytes);
 
@@ -178,7 +143,7 @@ pub fn pqmudh_alice_with_prep<R: Rng + CryptoRng>(
 
         exp_4_opt = Some(exp_4_bytes);
 
-        let opk_b: EdwardsPoint = MontgomeryPoint(*opk_b_bytes)
+        let opk_b: EdwardsPoint = MontgomeryPoint(opk_b_bytes)
             .to_edwards(0)
             .expect("Conversion to Edwards points should be possible");
 
