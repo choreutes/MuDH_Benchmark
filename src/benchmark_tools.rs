@@ -7,8 +7,10 @@
  */
 
 use crate::pqxdh_alice_plain;
+use crate::pqxdh_bob_plain;
 use crate::pqmudh_alice;
 use crate::pqmudh_alice_with_prep;
+use crate::pqmudh_bob;
 
 use curve25519_dalek::EdwardsPoint;
 
@@ -142,8 +144,17 @@ pub fn setup_parameters<R: Rng + CryptoRng>(
     (alice_parameters, bob_parameters)
 }
 
+/// Run all four protocol implementations and measure their runtimes
+///
+/// Takes session parameters for Alice and Bob and a random number generator
+/// (for Kyber ciphertext sampling) and returns the runtimes of:
+/// - libsignal session initiation
+/// - PQXDH key exchange
+/// - pqMuDH key exchange
+/// - pqMuDH key exchange with precomputation
 pub fn one_shot_benchmark<R: Rng + CryptoRng>(
     parameters: &AliceSignalProtocolParameters,
+    bob_parameters: &BobSignalProtocolParameters,
     rng: &mut R
 ) -> (u32, u32, u32, u32) {
     let libsignal_start = Instant::now();
@@ -164,7 +175,7 @@ pub fn one_shot_benchmark<R: Rng + CryptoRng>(
 
     let pqxdh_plain_start = Instant::now();
 
-    let pqxdh_plain_key = pqxdh_alice_plain(parameters, rng).expect("pqXDH key exchange should succeed");
+    let (pqxdh_plain_key, kyber_ciphertext) = pqxdh_alice_plain(parameters, rng).expect("pqXDH key exchange should succeed");
 
     // Prevent compiler from optimizing away the function call
     black_box(pqxdh_plain_key);
@@ -177,7 +188,7 @@ pub fn one_shot_benchmark<R: Rng + CryptoRng>(
 
     let pqmudh_start = Instant::now();
 
-    let pqmudh_key = pqmudh_alice(parameters, rng).expect("pqMuDH key exchange should succeed");
+    let (pqmudh_key, pqmudh_kyber_ciphertext) = pqmudh_alice(parameters, rng).expect("pqMuDH key exchange should succeed");
 
     // Prevent compiler from optimizing away the function call
     black_box(pqmudh_key);
@@ -190,7 +201,7 @@ pub fn one_shot_benchmark<R: Rng + CryptoRng>(
 
     let pqmudh_prep_start = Instant::now();
 
-    let pqmudh_prep_key = pqmudh_alice_with_prep(parameters, rng).expect("pqMuDH key exchange with prep. should succeed");
+    let (pqmudh_prep_key, pqmudh_prep_kyber_ciphertext) = pqmudh_alice_with_prep(parameters, rng).expect("pqMuDH key exchange with prep. should succeed");
 
     // Prevent compiler from optimizing away the function call
     black_box(pqmudh_prep_key);
@@ -201,6 +212,27 @@ pub fn one_shot_benchmark<R: Rng + CryptoRng>(
         .try_into()
         .expect("Computation took longer than an hour...");
 
+    // Verify Bob's side of pqXDH agrees with Alice's, now that timing has concluded.
+    let pqxdh_bob_key = pqxdh_bob_plain(bob_parameters, kyber_ciphertext.as_ref())
+        .expect("Bob's pqXDH key exchange should succeed");
+
+    assert_eq!(pqxdh_plain_key, pqxdh_bob_key, "Alice and Bob's pqXDH shared secrets disagree");
+
+    // Verify Bob's side of pqMuDH agrees with both of Alice's variants, now
+    // that timing has concluded. pqmudh_alice and pqmudh_alice_with_prep
+    // each encapsulate their own Kyber ciphertext independently, so they are
+    // checked against Bob's reference separately, each with its own
+    // ciphertext, rather than against each other directly.
+    let pqmudh_bob_key = pqmudh_bob(bob_parameters, pqmudh_kyber_ciphertext.as_ref())
+        .expect("Bob's pqMuDH key exchange should succeed");
+
+    assert_eq!(pqmudh_key, pqmudh_bob_key, "Alice's pqMuDH and Bob's shared secrets disagree");
+
+    let pqmudh_prep_bob_key = pqmudh_bob(bob_parameters, pqmudh_prep_kyber_ciphertext.as_ref())
+        .expect("Bob's pqMuDH key exchange should succeed");
+
+    assert_eq!(pqmudh_prep_key, pqmudh_prep_bob_key, "Alice's pqMuDH (w/ prep.) and Bob's shared secrets disagree");
+
     (
         libsignal_time,
         pqxdh_plain_time,
@@ -209,6 +241,7 @@ pub fn one_shot_benchmark<R: Rng + CryptoRng>(
     )
 }
 
+/// Compute mean and standard deviation of a vector of floating point numbers
 pub fn vector_stats(vec: &Vec<f64>, len: &f64) -> (f64, f64) {
     let mean: f64 = vec.iter().sum::<f64>() / len;
     let variance: f64 = vec.iter().fold(0.0f64, |acc, val| acc + f64::powi(val - mean, 2)) / (len - 1.0f64);

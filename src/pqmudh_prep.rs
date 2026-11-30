@@ -22,6 +22,7 @@ use libsignal_protocol::{
     AliceSignalProtocolParameters,
     SignalProtocolError,
 };
+use libsignal_protocol::kem;
 
 use num_bigint::BigUint;
 
@@ -64,10 +65,24 @@ fn pre_compute_group_elements (
     result
 }
 
+/// Compute Alice's side of a pqMuDH key exchange with precomputation
+///
+/// Takes Alice's protocol parameters and a random number generator and
+/// outputs a shared key and a Kyber ciphertext, if Alice's parameters
+/// contained a Kyber public key for Bob. The random number generator is
+/// needed to sample the Kyber ciphertext.
+///
+/// This is our proposed improvement over PQXDH that computes a single shared
+/// elliptic curve point instead of multiple separate DH operations. This
+/// implementation also leverages precomputation of all possible curve points
+/// to speed up the loop later on.
+///
+/// Note: We did not implement Bob's side of the protocol again since we compute
+/// the same shared secret as pqMuDH without precomputation.
 pub fn pqmudh_alice_with_prep<R: Rng + CryptoRng>(
     parameters: &AliceSignalProtocolParameters,
     rng: &mut R
-) -> Result<[u8; 64], Box<dyn std::error::Error>> {
+) -> Result<([u8; 64], Option<kem::SerializedCiphertext>), Box<dyn std::error::Error>> {
     let mut secrets = Vec::with_capacity(32 * 3);
 
     secrets.extend_from_slice(&[0xFFu8; 32]); // "discontinuity bytes"
@@ -209,7 +224,7 @@ pub fn pqmudh_alice_with_prep<R: Rng + CryptoRng>(
 
     secrets.extend_from_slice(shared_point.compress().as_bytes());
 
-    let _kyber_ciphertext = parameters
+    let kyber_ciphertext = parameters
         .their_kyber_pre_key()
         .map(|kyber_public| {
             let (ss, ct) = kyber_public.encapsulate(rng)?;
@@ -221,5 +236,5 @@ pub fn pqmudh_alice_with_prep<R: Rng + CryptoRng>(
 
     let shared_secret: [u8; 64] = derive_keys(has_kyber, &secrets);
 
-    Ok(shared_secret)
+    Ok((shared_secret, kyber_ciphertext))
 }

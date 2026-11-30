@@ -15,8 +15,10 @@ mod pqxdh;
 pub use benchmark_tools::one_shot_benchmark;
 pub use key_derivation::derive_keys;
 pub use pqmudh::pqmudh_alice;
+pub use pqmudh::pqmudh_bob;
 pub use pqmudh_prep::pqmudh_alice_with_prep;
 pub use pqxdh::pqxdh_alice_plain;
+pub use pqxdh::pqxdh_bob_plain;
 
 use benchmark_tools::{setup_parameters, vector_stats};
 
@@ -56,7 +58,7 @@ fn main() {
     if args.count == 1 {
         let (parameters, bob_parameters) = setup_parameters(&mut rng, args.opkb, args.kyber);
 
-        let (signal, plain, fast, faster) = one_shot_benchmark(&parameters, &mut rng);
+        let (signal, plain, fast, faster) = one_shot_benchmark(&parameters, &bob_parameters, &mut rng);
 
         if args.verbose {
             println!{"Full libsignal session setup took {} µs.", signal};
@@ -83,7 +85,7 @@ fn main() {
             let (parameters, bob_parameters) = setup_parameters(&mut rng, args.opkb, args.kyber);
 
             // Run benchmark again, this time with Kyber
-            let (signal_pqxdh, plain_pqxdh, pqmudh, pqmudh_prep) = one_shot_benchmark(&parameters, &mut rng);
+            let (signal_pqxdh, plain_pqxdh, pqmudh, pqmudh_prep) = one_shot_benchmark(&parameters, &bob_parameters, &mut rng);
 
             // Insert results
             signal_pqxdh_results.push(signal_pqxdh.into());
