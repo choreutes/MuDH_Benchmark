@@ -151,8 +151,12 @@ pub fn pqmudh_alice<R: Rng + CryptoRng>(
 
     // Iterate over individual bits of the calculated exponents,
     // starting with the most significant bit.
-    for i in (0..31).rev() {
-        for j in (0..7).rev() {
+    for i in (0..32).rev() {
+        for j in (0..8).rev() {
+            // EdwardsPoint::double is crate-private in curve25519-dalek;
+            // the group trait exposes the same dedicated doubling.
+            shared_point = group::Group::double(&shared_point);
+
             if (exp_1_bytes[i] & 1u8 << j) != 0u8 {
                 shared_point += spk_b;
             }
@@ -170,8 +174,6 @@ pub fn pqmudh_alice<R: Rng + CryptoRng>(
                     shared_point += opk_b_opt.unwrap();
                 }
             }
-
-            shared_point += shared_point;
         }
     }
 
