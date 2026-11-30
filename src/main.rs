@@ -18,19 +18,12 @@ pub use pqmudh::pqmudh_alice;
 pub use pqmudh_prep::pqmudh_alice_with_prep;
 pub use pqxdh::pqxdh_alice_plain;
 
-use benchmark_tools::{setup_alice_parameters, vector_stats};
+use benchmark_tools::{setup_parameters, vector_stats};
 
 use clap::Parser;
 
 use rand::SeedableRng;
 use rand::rngs;
-
-use libsignal_protocol::{
-    AliceSignalProtocolParameters,
-    KeyPair,
-    PublicKey,
-};
-use libsignal_protocol::kem;
 
 const GROUP_ORDER_BYTES: [u8; 32] = [
     0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58,
@@ -61,7 +54,7 @@ fn main() {
     let mut rng = rngs::StdRng::from_os_rng();
 
     if args.count == 1 {
-        let parameters: AliceSignalProtocolParameters = setup_alice_parameters(&mut rng);
+        let (parameters, bob_parameters) = setup_parameters(&mut rng, args.opkb, args.kyber);
 
         let (signal, plain, fast, faster) = one_shot_benchmark(&parameters, &mut rng);
 
@@ -87,24 +80,7 @@ fn main() {
         let mut pqmudh_prep_results: Vec<f64> = Vec::with_capacity(count);
 
         for _ in 1..args.count {
-            // Generate parameters without one-time prekey and Kyber
-            let mut parameters: AliceSignalProtocolParameters = setup_alice_parameters(&mut rng);
-
-            if args.kyber {
-                // Generate a Kyber key for Bob
-                let bob_kem_key: kem::PublicKey = kem::KeyPair::generate(kem::KeyType::Kyber1024, &mut rng).public_key;
-
-                // Add the Kyber1024 key to parameters
-                parameters.set_their_kyber_pre_key(&bob_kem_key);
-            }
-
-            if args.opkb {
-                // Generate a one-time prekey for Bob
-                let opkb: PublicKey = KeyPair::generate(&mut rng).public_key;
-
-                // Add the one-time prekey to the parameters
-                parameters.set_their_one_time_pre_key(opkb);
-            }
+            let (parameters, bob_parameters) = setup_parameters(&mut rng, args.opkb, args.kyber);
 
             // Run benchmark again, this time with Kyber
             let (signal_pqxdh, plain_pqxdh, pqmudh, pqmudh_prep) = one_shot_benchmark(&parameters, &mut rng);

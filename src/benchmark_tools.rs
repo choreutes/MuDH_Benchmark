@@ -10,14 +10,17 @@ use crate::pqxdh_alice_plain;
 use crate::pqmudh_alice;
 use crate::pqmudh_alice_with_prep;
 
+use curve25519_dalek::EdwardsPoint;
+
 use libsignal_protocol::{
     AliceSignalProtocolParameters,
-    IdentityKey,
+    BobSignalProtocolParameters,
     IdentityKeyPair,
     KeyPair,
     PrivateKey,
     PublicKey,
 };
+use libsignal_protocol::kem;
 
 use rand::{Rng, CryptoRng};
 
@@ -42,34 +45,101 @@ pub(crate) fn public_key_bytes(public_key: &PublicKey) -> [u8; 32] {
         .expect("Public keys should always have the correct length")
 }
 
-pub fn setup_alice_parameters<R: Rng + CryptoRng>(rng: &mut R) -> AliceSignalProtocolParameters {
-    // Generate Alice's session parameters:
+/// Outputs the sign of the Edwards point x * B for a private key x.
+///
+/// # Background:
+///
+/// A point P and its inverse element -P on an elliptic curve differ only by
+/// the sign of their y-coordinates. Since the private key (discrete logarithm)
+/// of P does not give this information away, we compute the full curve point
+/// and output the sign.
+/// Since the corresponding Montgomery point contains only the x-coordinate,
+/// this information is lost in Montgomery arithmetic. Thus there are two
+/// private keys for every public key here. However, only one of those two
+/// will be clamped.
+fn edwards_sign(private_key: &PrivateKey) -> u8 {
+    EdwardsPoint::mul_base_clamped(private_key_bytes(private_key))
+        .compress()
+        .as_bytes()[31] >> 7
+}
+
+/// Generates a keypair with the positive sign for its Edwards y-coordinates
+///
+/// # Background:
+///
+/// During a MuDH key exchange both parties have to add three or more point
+/// on the elliptic curve. This is possible only in Edwards coordinates which
+/// cannot be recovered from Montgomery coordinates alone. Thus we establish
+/// that all parties only use keys with positive y-coordinates.
+/// To this end we resample keypairs until we find one with this property. We
+/// cannot invert the private key modulo the group order since the result will
+/// not be clamped and thus possibly vulnerable to small-subgroup and timing
+/// attacks. However, in expectation we should find a good key within two
+/// samples.
+fn generate_keypair<R: Rng + CryptoRng>(rng: &mut R) -> KeyPair {
+    loop {
+        let key_pair = KeyPair::generate(rng);
+
+        if edwards_sign(&key_pair.private_key) == 0 {
+            return key_pair;
+        }
+    }
+}
+
+/// Generates session parameters for both Alice and Bob
+pub fn setup_parameters<R: Rng + CryptoRng>(
+    rng: &mut R,
+    one_time_pre_key: bool,
+    kyber: bool,
+) -> (AliceSignalProtocolParameters, BobSignalProtocolParameters<'static>) {
     // Alice has two predetermined keypairs:
     // - identity keypair (IK_A)
     // - base keypair / ephemeral keypair (EK_A)
-    // Additionally a ratchet keypair will be generated on the fly,
-    // which is not important to us.
-    let alice_identity_keypair: IdentityKeyPair = KeyPair::generate(rng).into();
-    let alice_base_keypair: KeyPair = KeyPair::generate(rng);
+    let alice_identity_keypair: IdentityKeyPair = generate_keypair(rng).into();
+    let alice_base_keypair: KeyPair = generate_keypair(rng);
 
-    // Generate Bob's session parameters:
     // Bob has four predetermined keypairs:
     // - identity keypair (IK_B)
     // - signed pre-keypair (SPK_B)
-    // - one time pre-keypair (OPK_B)
-    // - ratchet keypair which is not important for pure X3DH
-    let bob_identity_key: IdentityKey = KeyPair::generate(rng).public_key.into();
-    let bob_signed_pre_key: PublicKey = KeyPair::generate(rng).public_key;
-    // let bob_one_time_pre_key: PublicKey = KeyPair::generate(rng).public_key;
-    let bob_ratchet_key: PublicKey = KeyPair::generate(rng).public_key;
+    // - one-time pre-keypair (OPK_B), if requested
+    // - ratchet keypair, which is not important for pure X3DH/pqMuDH
+    // as well as a Kyber pre-keypair, if requested.
+    let bob_identity_keypair: IdentityKeyPair = generate_keypair(rng).into();
+    let bob_signed_pre_keypair: KeyPair = generate_keypair(rng);
+    let bob_one_time_pre_keypair: Option<KeyPair> =
+        one_time_pre_key.then(|| generate_keypair(rng));
+    let bob_ratchet_keypair: KeyPair = KeyPair::generate(rng);
+    let bob_kyber_keypair: Option<kem::KeyPair> =
+        kyber.then(|| kem::KeyPair::generate(kem::KeyType::Kyber1024, rng));
 
-    AliceSignalProtocolParameters::new(
+    let mut alice_parameters = AliceSignalProtocolParameters::new(
         alice_identity_keypair,
         alice_base_keypair,
-        bob_identity_key,
-        bob_signed_pre_key,
-        bob_ratchet_key
-    )
+        *bob_identity_keypair.identity_key(),
+        bob_signed_pre_keypair.public_key,
+        bob_ratchet_keypair.public_key
+    );
+
+    if let Some(bob_one_time_pre_keypair) = bob_one_time_pre_keypair {
+        alice_parameters.set_their_one_time_pre_key(bob_one_time_pre_keypair.public_key);
+    }
+
+    if let Some(ref bob_kyber_keypair) = bob_kyber_keypair {
+        alice_parameters.set_their_kyber_pre_key(&bob_kyber_keypair.public_key);
+    }
+
+    let bob_parameters = BobSignalProtocolParameters::new(
+        bob_identity_keypair,
+        bob_signed_pre_keypair,
+        bob_one_time_pre_keypair,
+        bob_ratchet_keypair,
+        bob_kyber_keypair,
+        *alice_identity_keypair.identity_key(),
+        alice_base_keypair.public_key,
+        None,
+    );
+
+    (alice_parameters, bob_parameters)
 }
 
 pub fn one_shot_benchmark<R: Rng + CryptoRng>(
