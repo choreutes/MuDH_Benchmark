@@ -90,16 +90,38 @@ fn main() {
         let (pqmudh_mean, pqmudh_std_dev) = vector_stats(&pqmudh_results, &count);
         let (pqmudh_prep_mean, pqmudh_prep_std_dev) = vector_stats(&pqmudh_prep_results, &count);
 
+        let rows = [
+            ("PQXDH", plain_pqxdh_mean, plain_pqxdh_std_dev),
+            ("pqMuDH", pqmudh_mean, pqmudh_std_dev),
+            ("pqMuDH (w/ prep.)", pqmudh_prep_mean, pqmudh_prep_std_dev),
+        ];
+
+        println!("Benchmark parameters");
+        println!("  count : {}", args.count);
+        println!("  kyber : {}", if args.kyber { "yes" } else { "no" });
+        println!("  opkb  : {}", if args.opkb { "yes" } else { "no" });
+        println!();
+
         if args.count == 1 {
-            println!{"Full libsignal session setup took {:.1} µs.", signal_pqxdh_mean};
-            println!{"Plain pqXDH key exchange took {:.1} µs.", plain_pqxdh_mean};
-            println!{"pqMuDH key exchange took {:.1} µs.", pqmudh_mean};
-            println!{"pqMuDH key exchange with preprocessing took {:.1} µs.", pqmudh_prep_mean};
+            println!("{:<20}{:>10}", "Protocol", "Mean (µs)");
+            println!("{:-<30}", "");
+
+            for (label, mean, _) in rows {
+                println!("{:<20}{:>10.1}", label, mean);
+            }
+
+            println!();
+            println!("Baseline: Full libsignal session setup took {:.1} µs", signal_pqxdh_mean);
         } else {
-            println!{"Full libsignal session setup took {:.1}({:.1}) µs on average.", signal_pqxdh_mean, signal_pqxdh_std_dev};
-            println!{"Plain pqXDH key exchange took {:.1}({:.1}) µs on average.", plain_pqxdh_mean, plain_pqxdh_std_dev};
-            println!{"pqMuDH key exchange took {:.1}({:.1}) µs on average.", pqmudh_mean, pqmudh_std_dev};
-            println!{"pqMuDH key exchange with preprocessing took {:.1}({:.1}) µs on average.", pqmudh_prep_mean, pqmudh_prep_std_dev};
+            println!("{:<20}{:>10}{:>14}", "Protocol", "Mean (µs)", "Std Dev (µs)");
+            println!("{:-<44}", "");
+
+            for (label, mean, std_dev) in rows {
+                println!("{:<20}{:>10.1}{:>14.1}", label, mean, std_dev);
+            }
+
+            println!();
+            println!("Baseline: Full libsignal session setup took {:.1}({:.1}) µs", signal_pqxdh_mean, signal_pqxdh_std_dev);
         }
     }
 }
